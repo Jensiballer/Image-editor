@@ -6,8 +6,8 @@ import {
 } from "@/lib/ai/types";
 
 /**
- * Placeholder provider used until a real backend (Replicate, Fal, Runware, ComfyUI) is wired.
- * When AI_OUTPAINT_ENABLED is not true, isConfigured() returns false and callers get a structured error.
+ * Placeholder provider for local demos without credentials.
+ * Enable with AI_PROVIDER=mock and AI_OUTPAINT_ENABLED=true.
  */
 export class MockOutpaintProvider implements OutpaintProvider {
   readonly name = "mock";
@@ -21,8 +21,6 @@ export class MockOutpaintProvider implements OutpaintProvider {
       throw new AiProviderNotConfiguredError(this.name);
     }
 
-    // When explicitly enabled for local demos, echo the input canvas unchanged.
-    // Real providers should return a fully filled image of the same dimensions.
     return {
       imageBuffer: request.imageBuffer,
       provider: this.name,

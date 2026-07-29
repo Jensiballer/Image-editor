@@ -10,12 +10,15 @@ import { mimeForFormat } from "@/lib/utils/format";
 import {
   AiProviderError,
   AiProviderNotConfiguredError,
+  AiProviderTimeoutError,
 } from "@/lib/ai";
 import { ALLOWED_EXTENSIONS } from "@/lib/config/limits";
 import { jsonError } from "@/lib/api/errors";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Allow long-running AI outpaint calls on platforms that honor this (e.g. Vercel). */
+export const maxDuration = 120;
 
 export async function POST(request: NextRequest) {
   try {
@@ -127,6 +130,10 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     if (err instanceof AiProviderNotConfiguredError) {
       return jsonError(err.message, err.code, 503);
+    }
+
+    if (err instanceof AiProviderTimeoutError) {
+      return jsonError(err.message, err.code, 504);
     }
 
     if (err instanceof AiProviderError) {

@@ -1,27 +1,35 @@
+import { getAiRuntimeConfig } from "@/lib/ai/config";
+import { FalOutpaintProvider } from "@/lib/ai/fal-provider";
 import { MockOutpaintProvider } from "@/lib/ai/mock-provider";
+import { ReplicateOutpaintProvider } from "@/lib/ai/replicate-provider";
 import type { OutpaintProvider } from "@/lib/ai/types";
 
 /**
  * Factory for the active AI outpainting provider.
- * Swap implementations here when integrating Replicate, Fal.ai, Runware, or ComfyUI.
+ * Switch with AI_PROVIDER=mock|fal|replicate.
  */
 export function getOutpaintProvider(): OutpaintProvider {
-  const selected = (process.env.AI_PROVIDER ?? "mock").toLowerCase();
+  const config = getAiRuntimeConfig();
 
-  switch (selected) {
+  switch (config.provider) {
+    case "fal":
+      return new FalOutpaintProvider(config);
+    case "replicate":
+      return new ReplicateOutpaintProvider(config);
     case "mock":
     default:
-      // Future:
-      // case "replicate": return new ReplicateOutpaintProvider();
-      // case "fal": return new FalOutpaintProvider();
-      // case "runware": return new RunwareOutpaintProvider();
-      // case "comfyui": return new ComfyUiOutpaintProvider();
       return new MockOutpaintProvider();
   }
 }
 
-export type { OutpaintProvider, OutpaintRequest, OutpaintResult } from "@/lib/ai/types";
+export type {
+  OutpaintProvider,
+  OutpaintRequest,
+  OutpaintResult,
+} from "@/lib/ai/types";
 export {
   AiProviderNotConfiguredError,
   AiProviderError,
+  AiProviderTimeoutError,
 } from "@/lib/ai/types";
+export { getAiRuntimeConfig } from "@/lib/ai/config";

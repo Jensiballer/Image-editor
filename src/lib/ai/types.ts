@@ -45,7 +45,7 @@ export class AiProviderNotConfiguredError extends Error {
 
   constructor(providerName: string) {
     super(
-      `AI outpainting provider "${providerName}" is not configured. Set AI_OUTPAINT_ENABLED=true and provider credentials, or choose a non-AI fit mode.`,
+      `AI outpainting provider "${providerName}" is not configured. Set AI_OUTPAINT_ENABLED=true and provider credentials (FAL_KEY or REPLICATE_API_TOKEN), or choose a non-AI fit mode.`,
     );
     this.name = "AiProviderNotConfiguredError";
   }
@@ -57,5 +57,16 @@ export class AiProviderError extends Error {
   constructor(message: string, readonly cause?: unknown) {
     super(message);
     this.name = "AiProviderError";
+  }
+}
+
+export class AiProviderTimeoutError extends Error {
+  readonly code = "AI_PROVIDER_TIMEOUT";
+
+  constructor(providerName: string, timeoutMs: number) {
+    super(
+      `AI outpainting provider "${providerName}" timed out after ${Math.round(timeoutMs / 1000)}s. Try a smaller output size or retry.`,
+    );
+    this.name = "AiProviderTimeoutError";
   }
 }

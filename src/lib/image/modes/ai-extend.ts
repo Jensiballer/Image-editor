@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import {
   AiProviderNotConfiguredError,
+  getAiRuntimeConfig,
   getOutpaintProvider,
 } from "@/lib/ai";
 import type { Alignment } from "@/lib/types";
@@ -35,6 +36,7 @@ export async function processAiExtend(
     throw new AiProviderNotConfiguredError(provider.name);
   }
 
+  const config = getAiRuntimeConfig();
   const meta = await sharp(input).metadata();
   const sourceWidth = meta.width ?? 0;
   const sourceHeight = meta.height ?? 0;
@@ -61,7 +63,7 @@ export async function processAiExtend(
     .ensureAlpha()
     .toBuffer();
 
-  // Base canvas: original image centered, transparent elsewhere.
+  // Base canvas: original image placed, transparent elsewhere.
   const baseCanvas = await sharp({
     create: {
       width: targetWidth,
@@ -75,10 +77,17 @@ export async function processAiExtend(
     .toBuffer();
 
   // Mask: white = generate (empty), black = preserve (subject).
+  // Slightly inset the preserve region so generation can blend at the seam.
+  const feather = Math.min(4, Math.floor(Math.min(fw, fh) / 40));
+  const preserveW = Math.max(1, fw - feather * 2);
+  const preserveH = Math.max(1, fh - feather * 2);
+  const preserveLeft = left + feather;
+  const preserveTop = top + feather;
+
   const maskPreserve = await sharp({
     create: {
-      width: fw,
-      height: fh,
+      width: preserveW,
+      height: preserveH,
       channels: 3,
       background: { r: 0, g: 0, b: 0 },
     },
@@ -94,7 +103,7 @@ export async function processAiExtend(
       background: { r: 255, g: 255, b: 255 },
     },
   })
-    .composite([{ input: maskPreserve, left, top }])
+    .composite([{ input: maskPreserve, left: preserveLeft, top: preserveTop }])
     .png()
     .toBuffer();
 
@@ -105,14 +114,8 @@ export async function processAiExtend(
     height: targetHeight,
     preservedRegion: { x: left, y: top, width: fw, height: fh },
     alignment,
-    prompt:
-      prompt ??
-      process.env.AI_DEFAULT_PROMPT ??
-      "extend the background naturally, photorealistic, seamless edges",
-    negativePrompt:
-      negativePrompt ??
-      process.env.AI_DEFAULT_NEGATIVE_PROMPT ??
-      "blurry, low quality, watermark, text, distorted faces",
+    prompt: prompt?.trim() || config.defaultPrompt,
+    negativePrompt: negativePrompt?.trim() || config.defaultNegativePrompt,
   });
 
   // Re-composite original subject on top so generation cannot overwrite it.

@@ -2,7 +2,7 @@
 
 Production-ready MVP for browser-based image resizing and aspect-ratio fitting.
 
-Upload an image, choose a target resolution and fit mode, preview the result, and download PNG / JPG / WebP. Non-AI modes run entirely on the server with [Sharp](https://sharp.pixelplumbing.com/). AI extend is abstracted behind a pluggable provider interface so you can later wire Replicate, Fal.ai, Runware, or a custom ComfyUI backend.
+Upload an image, choose a target resolution and fit mode, preview the result, and download PNG / JPG / WebP. Non-AI modes run entirely on the server with [Sharp](https://sharp.pixelplumbing.com/). AI extend uses a pluggable provider interface with real **Fal.ai** and **Replicate** backends (plus a local mock).
 
 ## Stack
 
@@ -46,6 +46,8 @@ Open [http://localhost:3000](http://localhost:3000).
 - Session result history panel (restore / download / clear)
 - Controls split into smaller modules under `src/components/controls/`
 - Expanded layout-math and client-validation unit tests
+- Real AI backends: Fal.ai (`fal-ai/inpaint` + SDXL) and Replicate (`flux-fill-dev`)
+- Provider timeouts, retries, and structured AI error codes in the UI
 
 ## Features
 
@@ -73,7 +75,7 @@ src/
     globals.css
   components/                # Uploader, controls, preview, compare, download
   lib/
-    ai/                      # Outpaint provider interface + mock
+    ai/                      # Outpaint providers (Fal, Replicate, mock) + HTTP helpers
     config/                  # Presets, fit modes, limits
     image/                   # Sharp processor + per-mode pipelines
     schemas/                 # Zod validation
@@ -109,51 +111,111 @@ Error response JSON:
 
 ## AI extend architecture
 
-The AI path is intentionally provider-agnostic:
+The AI path stays provider-agnostic:
 
 1. Compute contain layout for the target canvas
 2. Build a transparent base image with the subject centered (or aligned)
-3. Build a mask (white = generate, black = preserve)
-4. Call `OutpaintProvider.outpaint(...)`
-5. Composite the original subject back on top of the generated result
+3. Build a mask (white = generate, black = preserve), with a small feather inset for seam blending
+4. Call `OutpaintProvider.outpaint(...)` (Fal / Replicate / mock)
+5. Download the generated image server-side
+6. Composite the original subject back on top so the center content is preserved
 
 Key files:
 
-- `src/lib/ai/types.ts` — `OutpaintRequest`, `OutpaintResult`, `OutpaintProvider`
-- `src/lib/ai/mock-provider.ts` — placeholder; returns structured “not configured” unless enabled
-- `src/lib/ai/index.ts` — factory (`AI_PROVIDER` env switch)
-- `src/lib/image/modes/ai-extend.ts` — canvas/mask prep + composite
-
-### Environment variables
-
-See `.env.example`.
-
-| Variable | Purpose |
+| File | Role |
 | --- | --- |
-| `AI_PROVIDER` | `mock` (default). Future: `replicate`, `fal`, `runware`, `comfyui` |
-| `AI_OUTPAINT_ENABLED` | Must be `true` for the mock/real provider to accept jobs |
-| `REPLICATE_API_TOKEN` / `FAL_KEY` / `RUNWARE_API_KEY` / `COMFYUI_BASE_URL` | Future credentials |
-| `AI_DEFAULT_PROMPT` / `AI_DEFAULT_NEGATIVE_PROMPT` | Optional defaults |
+| `src/lib/ai/types.ts` | `OutpaintProvider` contract + structured errors |
+| `src/lib/ai/config.ts` | Env-driven runtime config |
+| `src/lib/ai/fal-provider.ts` | Fal.ai implementation |
+| `src/lib/ai/replicate-provider.ts` | Replicate implementation |
+| `src/lib/ai/mock-provider.ts` | Local passthrough |
+| `src/lib/ai/http.ts` | Timeouts, retries, downloads |
+| `src/lib/ai/index.ts` | Provider factory (`AI_PROVIDER`) |
+| `src/lib/image/modes/ai-extend.ts` | Canvas/mask prep + final composite |
 
-With the default mock provider and `AI_OUTPAINT_ENABLED=false`, selecting **AI extend** returns HTTP 503 with code `AI_PROVIDER_NOT_CONFIGURED`. All other modes work immediately.
+### Models in use
 
-## Next steps: wire a real outpainting backend
+| Provider | Default model | Notes |
+| --- | --- | --- |
+| **Fal.ai (recommended)** | Endpoint `fal-ai/inpaint` with checkpoint `diffusers/stable-diffusion-xl-1.0-inpainting-0.1` | Mask-based SDXL inpainting. Accepts image + mask + prompt + negative prompt. |
+| **Replicate** | `black-forest-labs/flux-fill-dev` (FLUX.1 Fill [dev]) | Mask-based fill/inpaint. Strong quality; classic negative prompts may be ignored by FLUX Fill. |
+| **Mock** | `passthrough-mock` | Returns the input canvas unchanged for local UI testing. |
 
-1. Implement `OutpaintProvider` for your vendor (copy `mock-provider.ts` as a template).
-2. Register it in `getOutpaintProvider()` inside `src/lib/ai/index.ts`.
-3. Map `OutpaintRequest.imageBuffer` + `maskBuffer` to the vendor’s inpaint/outpaint API.
-4. Ensure the provider returns an image matching `width` × `height`.
-5. Set credentials in `.env.local` and `AI_OUTPAINT_ENABLED=true`.
-6. Optionally expose prompt / seed / strength controls already reserved on the request type and UI.
+Swap models without touching UI code:
 
-### Suggested provider mapping
+```bash
+# Fal directional outpaint alternative (uses expand_* instead of mask)
+FAL_OUTPAINT_MODEL=fal-ai/image-apps-v2/outpaint
 
-| Vendor | Typical inputs |
-| --- | --- |
-| Replicate | base64 image + mask, prompt, negative prompt |
-| Fal.ai | image URL/data URI + mask, model id |
-| Runware | task payload with image/mask URIs |
-| ComfyUI | workflow JSON with image/mask nodes + prompt |
+# Or another Replicate fill model
+REPLICATE_OUTPAINT_MODEL=black-forest-labs/flux-fill-dev
+```
+
+### Setup: Fal.ai (recommended)
+
+1. Create an API key at [fal.ai/dashboard/keys](https://fal.ai/dashboard/keys)
+2. Copy `.env.example` → `.env.local` and set:
+
+```bash
+AI_PROVIDER=fal
+AI_OUTPAINT_ENABLED=true
+FAL_KEY=your_fal_key_here
+FAL_OUTPAINT_MODEL=fal-ai/inpaint
+FAL_INPAINT_MODEL_NAME=diffusers/stable-diffusion-xl-1.0-inpainting-0.1
+```
+
+3. Restart `npm run dev`
+4. Choose **AI extend / outpaint**, optionally fill prompt fields, then Generate
+
+### Setup: Replicate
+
+1. Create a token at [replicate.com/account/api-tokens](https://replicate.com/account/api-tokens)
+2. In `.env.local`:
+
+```bash
+AI_PROVIDER=replicate
+AI_OUTPAINT_ENABLED=true
+REPLICATE_API_TOKEN=r8_...
+REPLICATE_OUTPAINT_MODEL=black-forest-labs/flux-fill-dev
+```
+
+3. Restart the dev server and run AI extend as above
+
+Large canvases are uploaded through Replicate’s Files API when they exceed `AI_DATA_URI_MAX_BYTES` (default 240KB). Smaller payloads use data URIs.
+
+### Shared environment variables
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `AI_PROVIDER` | `mock` \| `fal` \| `replicate` | `mock` |
+| `AI_OUTPAINT_ENABLED` | Master switch for AI jobs | `false` |
+| `AI_TIMEOUT_MS` | Per-request timeout | `120000` |
+| `AI_MAX_RETRIES` | Retries on transient failures | `2` |
+| `AI_RETRY_DELAY_MS` | Base backoff delay | `1500` |
+| `AI_DEFAULT_PROMPT` | Used when UI prompt is empty | photorealistic extend prompt |
+| `AI_DEFAULT_NEGATIVE_PROMPT` | Used when UI negative prompt is empty | quality/artifact negatives |
+| `FAL_KEY` | Fal API key | — |
+| `REPLICATE_API_TOKEN` | Replicate API token | — |
+
+Without credentials / with `AI_OUTPAINT_ENABLED=false`, AI extend returns **503** `AI_PROVIDER_NOT_CONFIGURED`. Provider failures return **502** `AI_PROVIDER_ERROR`. Timeouts return **504** `AI_PROVIDER_TIMEOUT`. The UI surfaces these as status alerts and does not crash.
+
+### Assumptions and limitations
+
+- **Invented pixels** — AI extend hallucinates content outside the original frame; results vary by prompt and model.
+- **Subject preservation** — the fitted original is always re-composited after generation; the model cannot permanently overwrite that region.
+- **Resolution** — providers may internally rescale (e.g. Replicate FLUX Fill caps around 1440×1440). We resize the returned image back to the requested target before compositing.
+- **Latency / cost** — outpaint can take 10–120s and incurs provider usage fees. `maxDuration = 120` is set on the API route for compatible hosts.
+- **Directional Fal outpaint** — if `FAL_OUTPAINT_MODEL` contains `outpaint`, expand amounts are derived from the preserved region. Some Fal outpaint endpoints cap expand distance (e.g. ~700px per side).
+- **Negative prompts** — fully supported by Fal SDXL inpaint; FLUX Fill on Replicate may ignore them.
+- **No auth / rate limits in MVP** — do not expose AI mode publicly without abuse controls; API keys must stay server-side only.
+- **Network required** — real providers need egress to `fal.run` / `api.replicate.com` (and their CDN hosts for downloads).
+
+### Swapping to another backend later
+
+1. Implement `OutpaintProvider` (copy `fal-provider.ts` or `replicate-provider.ts`).
+2. Register it in `getOutpaintProvider()` (`src/lib/ai/index.ts`).
+3. Add credentials to `.env.example`.
+4. Keep returning a full-frame image buffer; `ai-extend.ts` handles subject re-composite.
 
 ## Architecture decisions
 
@@ -163,6 +225,7 @@ With the default mock provider and `AI_OUTPAINT_ENABLED=false`, selecting **AI e
 - **Pure layout math** lives in `layout-math.ts` so scaling/alignment can be unit-tested without Sharp.
 - **Zod validation** at the API boundary enforces size, MIME, and resolution limits.
 - **Subject preservation** for AI mode: original fitted region is always re-composited after generation.
+- **Isolated AI providers** — Fal and Replicate never leak into UI components; only the factory + `ai-extend` pipeline know about them.
 
 ## Edge cases handled (and remaining risks)
 
@@ -173,7 +236,9 @@ With the default mock provider and `AI_OUTPAINT_ENABLED=false`, selecting **AI e
 | Extreme output resolution | Zod rejects above pixel budget |
 | EXIF orientation | `sharp().rotate()` normalizes before geometry |
 | AI provider missing | 503 `AI_PROVIDER_NOT_CONFIGURED` |
-| Corrupt image | Sharp / metadata errors → 500 with message |
+| AI provider failure | 502 `AI_PROVIDER_ERROR` (UI alert, app stays up) |
+| AI timeout | 504 `AI_PROVIDER_TIMEOUT` with retries beforehand |
+| Corrupt image | Sharp / metadata errors → structured error |
 | Aspect already matches | Contain modes still work (no visible padding) |
 | Very thin letterbox strips | Mirror mode clamps strip sizes to available edges |
 | Transparent PNG + JPG export | Encoded via Sharp; transparency flattened for JPG |
@@ -185,7 +250,7 @@ With the default mock provider and `AI_OUTPAINT_ENABLED=false`, selecting **AI e
 - MIME allowlist + byte-size cap on uploads
 - Dimension and total-pixel caps on outputs
 - No eval / remote URL fetching of user-controlled images in MVP
-- Secrets only via environment variables
+- Secrets only via environment variables (`FAL_KEY`, `REPLICATE_API_TOKEN`)
 - No auth in MVP — do not expose publicly without rate limiting and abuse controls
 
 ## License
