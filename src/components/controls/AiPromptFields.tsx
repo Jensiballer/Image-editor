@@ -35,9 +35,10 @@ export function AiPromptFields({
       <p className="text-xs leading-relaxed text-amber-900/80">
         Uses the free Hugging Face Space{" "}
         <code className="font-mono">fffiloni/diffusers-image-outpaint</code> by
-        default (no paid key). Optional{" "}
-        <code className="font-mono">HF_TOKEN</code> improves queue priority.
-        You can switch to Fal/Replicate in <code className="font-mono">.env.local</code>.
+        default (no paid key). Set a free{" "}
+        <code className="font-mono">HF_TOKEN</code> in{" "}
+        <code className="font-mono">.env.local</code> to avoid ZeroGPU quota
+        errors. You can switch to Fal/Replicate there too.
       </p>
       <div>
         <FieldLabel htmlFor="prompt">Prompt</FieldLabel>

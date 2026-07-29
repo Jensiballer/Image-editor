@@ -94,32 +94,93 @@ export async function withRetries<T>(
 
 export async function downloadBinary(
   url: string,
-  options: { timeoutMs: number; providerName: string },
+  options: {
+    timeoutMs: number;
+    providerName: string;
+    headers?: Record<string, string>;
+    retries?: number;
+    retryDelayMs?: number;
+  },
 ): Promise<Buffer> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+  const retries = options.retries ?? 0;
+  const retryDelayMs = options.retryDelayMs ?? 750;
+  let lastError: unknown;
 
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          Accept: "image/*,application/octet-stream,*/*",
+          "User-Agent": "SmartImageResizer/1.0 (+https://localhost)",
+          ...options.headers,
+        },
+      });
+
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        const error = new AiProviderError(
+          `${options.providerName} failed to download generated image (${response.status})${
+            detail ? `: ${detail.slice(0, 180)}` : ""
+          }.`,
+        );
+        const retryable =
+          response.status === 403 ||
+          response.status === 404 ||
+          response.status === 425 ||
+          response.status === 429 ||
+          response.status >= 500;
+        if (retryable && attempt < retries) {
+          lastError = error;
+          await sleep(retryDelayMs * (attempt + 1));
+          continue;
+        }
+        throw error;
+      }
+
+      const arrayBuffer = await response.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+      if (buffer.byteLength < 32) {
+        throw new AiProviderError(
+          `${options.providerName} downloaded an empty or invalid image payload.`,
+        );
+      }
+      return buffer;
+    } catch (err) {
+      if (err instanceof AiProviderError) {
+        lastError = err;
+        if (attempt < retries && isRetryableError(err)) {
+          await sleep(retryDelayMs * (attempt + 1));
+          continue;
+        }
+        throw err;
+      }
+      if (isAbortError(err)) {
+        throw new AiProviderTimeoutError(options.providerName, options.timeoutMs);
+      }
+      lastError = err;
+      if (attempt < retries) {
+        await sleep(retryDelayMs * (attempt + 1));
+        continue;
+      }
       throw new AiProviderError(
-        `${options.providerName} failed to download generated image (${response.status}).`,
+        `${options.providerName} could not download the generated image.`,
+        err,
       );
+    } finally {
+      clearTimeout(timer);
     }
-    const arrayBuffer = await response.arrayBuffer();
-    return Buffer.from(arrayBuffer);
-  } catch (err) {
-    if (err instanceof AiProviderError) throw err;
-    if (isAbortError(err)) {
-      throw new AiProviderTimeoutError(options.providerName, options.timeoutMs);
-    }
-    throw new AiProviderError(
-      `${options.providerName} could not download the generated image.`,
-      err,
-    );
-  } finally {
-    clearTimeout(timer);
   }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new AiProviderError(
+        `${options.providerName} could not download the generated image.`,
+        lastError,
+      );
 }
 
 export function isRetryableError(err: unknown): boolean {
@@ -132,6 +193,8 @@ export function isRetryableError(err: unknown): boolean {
     return true;
   }
   if (message.includes("timeout") || message.includes("temporar")) return true;
+  if (message.includes("403") || message.includes("file not allowed")) return true;
+  if (message.includes("download")) return true;
   return false;
 }
 

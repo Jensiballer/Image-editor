@@ -76,12 +76,19 @@ describe("retry helpers", () => {
     expect(attempts).toBe(1);
   });
 
-  it("classifies timeout and 429 as retryable", () => {
+  it("classifies timeout, 429, and HF file-download races as retryable", () => {
     expect(
       isRetryableError(new AiProviderTimeoutError("fal", 1000)),
     ).toBe(true);
     expect(
       isRetryableError(new AiProviderError("fal API error (429): rate")),
+    ).toBe(true);
+    expect(
+      isRetryableError(
+        new AiProviderError(
+          "huggingface failed to download generated image (403): File not allowed",
+        ),
+      ),
     ).toBe(true);
     expect(
       isRetryableError(new AiProviderError("fal API error (400): nope")),

@@ -144,22 +144,27 @@ Key files:
 
 ### Setup: free Hugging Face (default)
 
-Works out of the box with:
+Works out of the box for light use:
 
 ```bash
 AI_PROVIDER=huggingface
 AI_OUTPAINT_ENABLED=true
-# optional:
-# HF_TOKEN=hf_xxx
+# Strongly recommended for ZeroGPU (free token):
+HF_TOKEN=hf_xxx
 ```
 
-Then choose **AI extend / outpaint** in the UI and Generate. The first request may take longer while the Space wakes up; transient queue errors are retried automatically.
+Create a free token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) (read access is enough), put it in `.env.local`, and restart the server.
+
+Then choose **AI extend / outpaint** in the UI and Generate. The first request may take longer while the Space wakes up; transient queue / file-download errors are retried automatically.
 
 **Limits of the free Space**
 - Target sides are mapped into **720–1536px** for the model, then resized to your requested output
 - Public GPU can be busy / cold-start; expect 15–180s
+- Anonymous ZeroGPU has a short daily quota — without `HF_TOKEN` you may see quota / 403 / 404 failures after a few runs
+- ZeroGPU file URLs can briefly return **403 File not allowed**; the app retries across result URLs automatically
 - Quality is “good enough for demos”, not commercial-grade consistency
 - No guarantee of uptime — this is a community Space
+- If free Space stays unreliable, keep `HF_TOKEN` set, or switch `AI_PROVIDER` to `fal` / `replicate`
 
 
 ### Shared environment variables

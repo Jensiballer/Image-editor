@@ -165,7 +165,7 @@ export class HuggingFaceOutpaintProvider implements OutpaintProvider {
       throw wrapHfError(err, "Free Hugging Face outpaint request failed.");
     }
 
-    const urls = collectGalleryUrls(prediction.data);
+    const urls = collectGalleryUrls(prediction.data, client.config?.root);
     if (urls.length === 0) {
       throw new AiProviderError(
         "Hugging Face Space returned no image. The free GPU may be busy — try again.",
@@ -173,27 +173,42 @@ export class HuggingFaceOutpaintProvider implements OutpaintProvider {
       );
     }
 
-    // Prefer the last gallery item (final result); fall back through earlier ones.
+    // ZeroGPU replicas often need a brief moment before /file= becomes readable.
+    // 403 "File not allowed" also flips between gallery URLs on the same result,
+    // so rotate across candidates instead of exhausting one URL first.
+    await sleep(1500);
+
+    const referer = `${client.config?.root ?? `https://huggingface.co/spaces/${options.spaceId}`}/`;
+    const maxRounds = 8;
     let lastError: unknown;
-    for (const url of [...urls].reverse()) {
-      try {
-        const buffer = await downloadBinary(url, {
-          timeoutMs: Math.min(60_000, this.config.timeoutMs),
-          providerName: this.name,
-        });
-        // Validate decodable image.
-        await sharp(buffer).metadata();
-        return buffer;
-      } catch (err) {
-        lastError = err;
+
+    for (let round = 0; round < maxRounds; round += 1) {
+      for (const url of urls) {
+        try {
+          const buffer = await downloadBinary(url, {
+            timeoutMs: Math.min(60_000, this.config.timeoutMs),
+            providerName: this.name,
+            retries: 0,
+            headers: { Referer: referer },
+          });
+          await sharp(buffer).metadata();
+          return buffer;
+        } catch (err) {
+          lastError = err;
+        }
       }
+      await sleep(700 * (round + 1));
     }
 
     throw wrapHfError(
       lastError,
-      "Could not download a valid image from the Hugging Face Space.",
+      "Could not download a valid image from the Hugging Face Space (often a temporary ZeroGPU file-access race). Please try Generate again.",
     );
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function extractSubject(request: OutpaintRequest): Promise<Buffer> {
@@ -249,8 +264,10 @@ function mapAlignment(alignment: Alignment): string {
   }
 }
 
-function collectGalleryUrls(data: unknown): string[] {
+function collectGalleryUrls(data: unknown, root?: string): string[] {
   const urls: string[] = [];
+  const paths: string[] = [];
+
   const visit = (value: unknown) => {
     if (!value) return;
     if (Array.isArray(value)) {
@@ -262,17 +279,33 @@ function collectGalleryUrls(data: unknown): string[] {
       if (typeof record.url === "string" && record.url.startsWith("http")) {
         urls.push(record.url);
       }
+      if (typeof record.path === "string" && record.path.includes("/")) {
+        paths.push(record.path);
+      }
       Object.values(record).forEach(visit);
     }
   };
   visit(data);
-  return [...new Set(urls)];
+
+  if (root) {
+    const normalizedRoot = root.replace(/\/$/, "");
+    for (const path of paths) {
+      urls.push(`${normalizedRoot}/gradio_api/file=${path}`);
+    }
+  }
+
+  // Prefer later gallery frames (final result) but keep earlier ones as fallback.
+  return [...new Set(urls)].reverse();
 }
 
 function isTransientHfError(err: unknown): boolean {
   const message = extractMessage(err).toLowerCase();
+  // Quota exhaustion needs a token / wait — short retries just burn the queue.
+  if (isZeroGpuQuotaError(message)) return false;
   return (
     message.includes("404") ||
+    message.includes("403") ||
+    message.includes("file not allowed") ||
     message.includes("session_not_found") ||
     message.includes("busy") ||
     message.includes("timeout") ||
@@ -282,7 +315,17 @@ function isTransientHfError(err: unknown): boolean {
     message.includes("terminated") ||
     message.includes("socket") ||
     message.includes("gpu") ||
-    message.includes("queue")
+    message.includes("queue") ||
+    message.includes("download")
+  );
+}
+
+function isZeroGpuQuotaError(message: string): boolean {
+  const m = message.toLowerCase();
+  return (
+    m.includes("zerogpu quota") ||
+    m.includes("gpu quota") ||
+    (m.includes("exceeded your") && m.includes("quota"))
   );
 }
 
@@ -292,6 +335,10 @@ function wrapHfError(err: unknown, fallback: string): Error {
     err instanceof AiProviderTimeoutError ||
     err instanceof AiProviderNotConfiguredError
   ) {
+    // Re-wrap quota errors so the UI gets an actionable message.
+    if (isZeroGpuQuotaError(err.message) && !err.message.includes("HF_TOKEN")) {
+      return new AiProviderError(formatQuotaGuidance(err.message), err);
+    }
     return err;
   }
 
@@ -300,9 +347,22 @@ function wrapHfError(err: unknown, fallback: string): Error {
     return new AiProviderTimeoutError("huggingface", 120_000);
   }
 
+  if (isZeroGpuQuotaError(message)) {
+    return new AiProviderError(formatQuotaGuidance(message), err);
+  }
+
   return new AiProviderError(
     message ? `${fallback} ${message}` : fallback,
     err,
+  );
+}
+
+function formatQuotaGuidance(detail: string): string {
+  return (
+    "Hugging Face ZeroGPU free quota is exhausted for this IP/session. " +
+    "Add a free HF_TOKEN from https://huggingface.co/settings/tokens to .env.local " +
+    "(read permission is enough), restart the server, and try again. " +
+    `Details: ${detail.slice(0, 220)}`
   );
 }
 
