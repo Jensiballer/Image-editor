@@ -18,7 +18,7 @@ import { jsonError } from "@/lib/api/errors";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 /** Allow long-running AI outpaint calls on platforms that honor this (e.g. Vercel). */
-export const maxDuration = 120;
+export const maxDuration = 180;
 
 export async function POST(request: NextRequest) {
   try {

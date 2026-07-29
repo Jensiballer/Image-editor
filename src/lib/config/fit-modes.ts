@@ -32,7 +32,7 @@ export const FIT_MODES: FitModeDefinition[] = [
     description:
       "Places the image on the target canvas and uses an AI provider to invent realistic content in empty regions.",
     warning:
-      "AI extend may invent details that were not in the original photo and may not perfectly preserve quality. Requires a configured provider.",
+      "AI extend invents new pixels outside the original frame. The free Hugging Face model can be slow or busy; results vary and may not perfectly match the original quality.",
     requiresAi: true,
   },
 ];

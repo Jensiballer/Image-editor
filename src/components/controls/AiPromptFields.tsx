@@ -33,10 +33,11 @@ export function AiPromptFields({
         </p>
       ) : null}
       <p className="text-xs leading-relaxed text-amber-900/80">
-        Configure <code className="font-mono">AI_PROVIDER=fal</code> or{" "}
-        <code className="font-mono">replicate</code> with credentials in{" "}
-        <code className="font-mono">.env.local</code>. Defaults use Fal SDXL
-        inpaint or Replicate FLUX Fill.
+        Uses the free Hugging Face Space{" "}
+        <code className="font-mono">fffiloni/diffusers-image-outpaint</code> by
+        default (no paid key). Optional{" "}
+        <code className="font-mono">HF_TOKEN</code> improves queue priority.
+        You can switch to Fal/Replicate in <code className="font-mono">.env.local</code>.
       </p>
       <div>
         <FieldLabel htmlFor="prompt">Prompt</FieldLabel>

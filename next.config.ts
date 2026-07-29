@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Sharp is a native module; keep it external for the Node runtime.
-  serverExternalPackages: ["sharp"],
+  // Native / Node-oriented packages stay external on the server.
+  serverExternalPackages: ["sharp", "@gradio/client"],
   experimental: {
     serverActions: {
       bodySizeLimit: "25mb",

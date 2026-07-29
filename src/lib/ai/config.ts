@@ -1,6 +1,6 @@
 /** Shared AI provider configuration from environment variables. */
 
-export type AiProviderName = "mock" | "fal" | "replicate";
+export type AiProviderName = "mock" | "fal" | "replicate" | "huggingface";
 
 export interface AiRuntimeConfig {
   provider: AiProviderName;
@@ -24,17 +24,31 @@ export interface AiRuntimeConfig {
     /** Model slug owner/name, e.g. black-forest-labs/flux-fill-dev */
     model: string;
   };
+  huggingface: {
+    /** Optional free HF token for better Space queue priority */
+    token: string | null;
+    /** Gradio Space id owner/name */
+    spaceId: string;
+    steps: number;
+    overlapPercentage: number;
+  };
 }
 
 export function getAiRuntimeConfig(): AiRuntimeConfig {
   const provider = normalizeProvider(process.env.AI_PROVIDER);
+  const enabledRaw = process.env.AI_OUTPAINT_ENABLED;
+
+  // Free Hugging Face provider is enabled by default unless explicitly disabled.
+  const enabled =
+    enabledRaw === "true" ||
+    (enabledRaw !== "false" && provider === "huggingface");
 
   return {
     provider,
-    enabled: process.env.AI_OUTPAINT_ENABLED === "true",
-    timeoutMs: readPositiveInt(process.env.AI_TIMEOUT_MS, 120_000),
-    maxRetries: readPositiveInt(process.env.AI_MAX_RETRIES, 2),
-    retryDelayMs: readPositiveInt(process.env.AI_RETRY_DELAY_MS, 1_500),
+    enabled,
+    timeoutMs: readPositiveInt(process.env.AI_TIMEOUT_MS, 180_000),
+    maxRetries: readPositiveInt(process.env.AI_MAX_RETRIES, 3),
+    retryDelayMs: readPositiveInt(process.env.AI_RETRY_DELAY_MS, 2_000),
     defaultPrompt:
       process.env.AI_DEFAULT_PROMPT ??
       "extend the background naturally, photorealistic, seamless edges, consistent lighting",
@@ -55,14 +69,31 @@ export function getAiRuntimeConfig(): AiRuntimeConfig {
         process.env.REPLICATE_OUTPAINT_MODEL?.trim() ||
         "black-forest-labs/flux-fill-dev",
     },
+    huggingface: {
+      token: process.env.HF_TOKEN?.trim() || process.env.HUGGINGFACE_TOKEN?.trim() || null,
+      spaceId:
+        process.env.HF_OUTPAINT_SPACE?.trim() ||
+        "fffiloni/diffusers-image-outpaint",
+      steps: readPositiveInt(process.env.HF_OUTPAINT_STEPS, 8),
+      overlapPercentage: readPositiveInt(process.env.HF_OUTPAINT_OVERLAP, 10),
+    },
   };
 }
 
 function normalizeProvider(raw: string | undefined): AiProviderName {
-  const value = (raw ?? "mock").toLowerCase();
+  const value = (raw ?? "huggingface").toLowerCase();
   if (value === "fal" || value === "fal.ai") return "fal";
   if (value === "replicate") return "replicate";
-  return "mock";
+  if (value === "mock") return "mock";
+  if (
+    value === "huggingface" ||
+    value === "hf" ||
+    value === "huggingface-space" ||
+    value === "hf-space"
+  ) {
+    return "huggingface";
+  }
+  return "huggingface";
 }
 
 function readPositiveInt(raw: string | undefined, fallback: number): number {

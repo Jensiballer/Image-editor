@@ -137,82 +137,73 @@ Key files:
 
 | Provider | Default model | Notes |
 | --- | --- | --- |
-| **Fal.ai (recommended)** | Endpoint `fal-ai/inpaint` with checkpoint `diffusers/stable-diffusion-xl-1.0-inpainting-0.1` | Mask-based SDXL inpainting. Accepts image + mask + prompt + negative prompt. |
-| **Replicate** | `black-forest-labs/flux-fill-dev` (FLUX.1 Fill [dev]) | Mask-based fill/inpaint. Strong quality; classic negative prompts may be ignored by FLUX Fill. |
-| **Mock** | `passthrough-mock` | Returns the input canvas unchanged for local UI testing. |
+| **Hugging Face Space (default, free)** | [`fffiloni/diffusers-image-outpaint`](https://huggingface.co/spaces/fffiloni/diffusers-image-outpaint) | Diffusers outpaint on public ZeroGPU. No paid key required. Optional `HF_TOKEN` improves queue priority. |
+| **Fal.ai** | Endpoint `fal-ai/inpaint` + SDXL inpainting checkpoint | Paid/credits. Mask-based inpaint. |
+| **Replicate** | `black-forest-labs/flux-fill-dev` | Paid. FLUX.1 Fill. |
+| **Mock** | `passthrough-mock` | Local UI testing only. |
 
-Swap models without touching UI code:
+### Setup: free Hugging Face (default)
 
-```bash
-# Fal directional outpaint alternative (uses expand_* instead of mask)
-FAL_OUTPAINT_MODEL=fal-ai/image-apps-v2/outpaint
-
-# Or another Replicate fill model
-REPLICATE_OUTPAINT_MODEL=black-forest-labs/flux-fill-dev
-```
-
-### Setup: Fal.ai (recommended)
-
-1. Create an API key at [fal.ai/dashboard/keys](https://fal.ai/dashboard/keys)
-2. Copy `.env.example` → `.env.local` and set:
+Works out of the box with:
 
 ```bash
-AI_PROVIDER=fal
+AI_PROVIDER=huggingface
 AI_OUTPAINT_ENABLED=true
-FAL_KEY=your_fal_key_here
-FAL_OUTPAINT_MODEL=fal-ai/inpaint
-FAL_INPAINT_MODEL_NAME=diffusers/stable-diffusion-xl-1.0-inpainting-0.1
+# optional:
+# HF_TOKEN=hf_xxx
 ```
 
-3. Restart `npm run dev`
-4. Choose **AI extend / outpaint**, optionally fill prompt fields, then Generate
+Then choose **AI extend / outpaint** in the UI and Generate. The first request may take longer while the Space wakes up; transient queue errors are retried automatically.
 
-### Setup: Replicate
+**Limits of the free Space**
+- Target sides are mapped into **720–1536px** for the model, then resized to your requested output
+- Public GPU can be busy / cold-start; expect 15–180s
+- Quality is “good enough for demos”, not commercial-grade consistency
+- No guarantee of uptime — this is a community Space
 
-1. Create a token at [replicate.com/account/api-tokens](https://replicate.com/account/api-tokens)
-2. In `.env.local`:
-
-```bash
-AI_PROVIDER=replicate
-AI_OUTPAINT_ENABLED=true
-REPLICATE_API_TOKEN=r8_...
-REPLICATE_OUTPAINT_MODEL=black-forest-labs/flux-fill-dev
-```
-
-3. Restart the dev server and run AI extend as above
-
-Large canvases are uploaded through Replicate’s Files API when they exceed `AI_DATA_URI_MAX_BYTES` (default 240KB). Smaller payloads use data URIs.
 
 ### Shared environment variables
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `AI_PROVIDER` | `mock` \| `fal` \| `replicate` | `mock` |
-| `AI_OUTPAINT_ENABLED` | Master switch for AI jobs | `false` |
-| `AI_TIMEOUT_MS` | Per-request timeout | `120000` |
-| `AI_MAX_RETRIES` | Retries on transient failures | `2` |
-| `AI_RETRY_DELAY_MS` | Base backoff delay | `1500` |
-| `AI_DEFAULT_PROMPT` | Used when UI prompt is empty | photorealistic extend prompt |
-| `AI_DEFAULT_NEGATIVE_PROMPT` | Used when UI negative prompt is empty | quality/artifact negatives |
-| `FAL_KEY` | Fal API key | — |
-| `REPLICATE_API_TOKEN` | Replicate API token | — |
+| `AI_PROVIDER` | `huggingface` \| `fal` \| `replicate` \| `mock` | `huggingface` |
+| `AI_OUTPAINT_ENABLED` | Master switch (`huggingface` defaults on) | `true` for HF |
+| `HF_TOKEN` | Optional free HF token for better queue priority | — |
+| `HF_OUTPAINT_SPACE` | Gradio Space id | `fffiloni/diffusers-image-outpaint` |
+| `AI_TIMEOUT_MS` | Per-request timeout | `180000` |
+| `AI_MAX_RETRIES` | Retries on transient failures | `3` |
+| `FAL_KEY` / `REPLICATE_API_TOKEN` | Paid provider credentials | — |
 
-Without credentials / with `AI_OUTPAINT_ENABLED=false`, AI extend returns **503** `AI_PROVIDER_NOT_CONFIGURED`. Provider failures return **502** `AI_PROVIDER_ERROR`. Timeouts return **504** `AI_PROVIDER_TIMEOUT`. The UI surfaces these as status alerts and does not crash.
+Provider failures return **502** `AI_PROVIDER_ERROR`. Timeouts return **504** `AI_PROVIDER_TIMEOUT`. Missing/disabled config returns **503**. The UI surfaces these as status alerts and does not crash.
+
+### Setup: Fal.ai / Replicate (optional paid)
+
+```bash
+AI_PROVIDER=fal
+AI_OUTPAINT_ENABLED=true
+FAL_KEY=your_fal_key
+```
+
+```bash
+AI_PROVIDER=replicate
+AI_OUTPAINT_ENABLED=true
+REPLICATE_API_TOKEN=r8_...
+```
 
 ### Assumptions and limitations
 
 - **Invented pixels** — AI extend hallucinates content outside the original frame; results vary by prompt and model.
 - **Subject preservation** — the fitted original is always re-composited after generation; the model cannot permanently overwrite that region.
-- **Resolution** — providers may internally rescale (e.g. Replicate FLUX Fill caps around 1440×1440). We resize the returned image back to the requested target before compositing.
-- **Latency / cost** — outpaint can take 10–120s and incurs provider usage fees. `maxDuration = 120` is set on the API route for compatible hosts.
-- **Directional Fal outpaint** — if `FAL_OUTPAINT_MODEL` contains `outpaint`, expand amounts are derived from the preserved region. Some Fal outpaint endpoints cap expand distance (e.g. ~700px per side).
-- **Negative prompts** — fully supported by Fal SDXL inpaint; FLUX Fill on Replicate may ignore them.
-- **No auth / rate limits in MVP** — do not expose AI mode publicly without abuse controls; API keys must stay server-side only.
-- **Network required** — real providers need egress to `fal.run` / `api.replicate.com` (and their CDN hosts for downloads).
+- **Free HF Space limits** — sides clamped to 720–1536 for the model, then resized; public GPU may be cold or busy.
+- **Resolution** — paid providers may also rescale internally; we resize back to the requested target before compositing.
+- **Latency** — outpaint can take 15–180s. `maxDuration = 180` is set on the API route for compatible hosts.
+- **Negative prompts** — used by Fal SDXL; ignored by the free HF Space / FLUX Fill.
+- **No auth / rate limits in MVP** — do not expose AI mode publicly without abuse controls.
+- **Network required** — needs egress to `*.hf.space` (and optionally `fal.run` / `api.replicate.com`).
 
 ### Swapping to another backend later
 
-1. Implement `OutpaintProvider` (copy `fal-provider.ts` or `replicate-provider.ts`).
+1. Implement `OutpaintProvider` (copy `huggingface-provider.ts` / `fal-provider.ts`).
 2. Register it in `getOutpaintProvider()` (`src/lib/ai/index.ts`).
 3. Add credentials to `.env.example`.
 4. Keep returning a full-frame image buffer; `ai-extend.ts` handles subject re-composite.
@@ -225,7 +216,7 @@ Without credentials / with `AI_OUTPAINT_ENABLED=false`, AI extend returns **503*
 - **Pure layout math** lives in `layout-math.ts` so scaling/alignment can be unit-tested without Sharp.
 - **Zod validation** at the API boundary enforces size, MIME, and resolution limits.
 - **Subject preservation** for AI mode: original fitted region is always re-composited after generation.
-- **Isolated AI providers** — Fal and Replicate never leak into UI components; only the factory + `ai-extend` pipeline know about them.
+- **Isolated AI providers** — Hugging Face / Fal / Replicate never leak into UI components; only the factory + `ai-extend` pipeline know about them.
 
 ## Edge cases handled (and remaining risks)
 

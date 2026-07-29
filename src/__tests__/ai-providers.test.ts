@@ -97,10 +97,11 @@ describe("provider factory", () => {
     vi.restoreAllMocks();
   });
 
-  it("defaults to mock", () => {
+  it("defaults to huggingface free provider", () => {
     delete process.env.AI_PROVIDER;
-    expect(getOutpaintProvider().name).toBe("mock");
-    expect(getAiRuntimeConfig().provider).toBe("mock");
+    expect(getOutpaintProvider().name).toBe("huggingface");
+    expect(getAiRuntimeConfig().provider).toBe("huggingface");
+    expect(getAiRuntimeConfig().enabled).toBe(true);
   });
 
   it("selects fal and replicate", () => {
@@ -110,7 +111,7 @@ describe("provider factory", () => {
     expect(getOutpaintProvider().name).toBe("replicate");
   });
 
-  it("requires enable flag + credentials", () => {
+  it("requires enable flag + credentials for fal", () => {
     process.env.AI_PROVIDER = "fal";
     process.env.AI_OUTPAINT_ENABLED = "true";
     delete process.env.FAL_KEY;
