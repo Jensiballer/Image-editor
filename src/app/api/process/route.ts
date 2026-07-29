@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import sharp from "sharp";
 import {
   assertUploadSize,
   isAllowedMimeType,
@@ -10,6 +11,8 @@ import {
   AiProviderError,
   AiProviderNotConfiguredError,
 } from "@/lib/ai";
+import { ALLOWED_EXTENSIONS } from "@/lib/config/limits";
+import { jsonError } from "@/lib/api/errors";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,31 +23,40 @@ export async function POST(request: NextRequest) {
     const file = formData.get("file");
 
     if (!(file instanceof File)) {
-      return NextResponse.json(
-        { error: "Missing image file. Upload a field named \"file\".", code: "MISSING_FILE" },
-        { status: 400 },
+      return jsonError(
+        'Missing image file. Upload a field named "file".',
+        "MISSING_FILE",
+        400,
       );
     }
 
     if (!isAllowedMimeType(file.type)) {
-      return NextResponse.json(
-        {
-          error: `Unsupported file type "${file.type || "unknown"}". Use JPEG, PNG, WebP, GIF, or TIFF.`,
-          code: "UNSUPPORTED_TYPE",
-        },
-        { status: 415 },
+      return jsonError(
+        `Unsupported file type "${file.type || "unknown"}". Use JPEG, PNG, WebP, GIF, or TIFF.`,
+        "UNSUPPORTED_TYPE",
+        415,
+      );
+    }
+
+    const extension = getExtension(file.name);
+    if (
+      extension &&
+      !(ALLOWED_EXTENSIONS as readonly string[]).includes(extension)
+    ) {
+      return jsonError(
+        `Unsupported file extension "${extension}".`,
+        "UNSUPPORTED_EXTENSION",
+        415,
       );
     }
 
     try {
       assertUploadSize(file.size);
     } catch (err) {
-      return NextResponse.json(
-        {
-          error: err instanceof Error ? err.message : "Invalid file size",
-          code: "FILE_TOO_LARGE",
-        },
-        { status: 413 },
+      return jsonError(
+        err instanceof Error ? err.message : "Invalid file size",
+        "FILE_TOO_LARGE",
+        413,
       );
     }
 
@@ -75,6 +87,24 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const input = Buffer.from(arrayBuffer);
 
+    // Verify the payload is a real decodeable image (MIME can be spoofed).
+    try {
+      const meta = await sharp(input, { failOn: "error" }).metadata();
+      if (!meta.width || !meta.height || !meta.format) {
+        return jsonError(
+          "Could not read image dimensions. The file may be corrupt.",
+          "INVALID_IMAGE",
+          400,
+        );
+      }
+    } catch {
+      return jsonError(
+        "File content is not a supported image.",
+        "INVALID_IMAGE",
+        415,
+      );
+    }
+
     const result = await processImage(input, parsed.data);
     const mime = mimeForFormat(parsed.data.format);
 
@@ -96,26 +126,25 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     if (err instanceof AiProviderNotConfiguredError) {
-      return NextResponse.json(
-        { error: err.message, code: err.code },
-        { status: 503 },
-      );
+      return jsonError(err.message, err.code, 503);
     }
 
     if (err instanceof AiProviderError) {
-      return NextResponse.json(
-        { error: err.message, code: err.code },
-        { status: 502 },
-      );
+      return jsonError(err.message, err.code, 502);
     }
 
     console.error("[process]", err);
     const message =
-      err instanceof Error ? err.message : "Unexpected error while processing image";
+      err instanceof Error
+        ? err.message
+        : "Unexpected error while processing image";
 
-    return NextResponse.json(
-      { error: message, code: "PROCESSING_ERROR" },
-      { status: 500 },
-    );
+    return jsonError(message, "PROCESSING_ERROR", 500);
   }
+}
+
+function getExtension(filename: string): string {
+  const idx = filename.lastIndexOf(".");
+  if (idx < 0) return "";
+  return filename.slice(idx).toLowerCase();
 }

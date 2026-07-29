@@ -30,7 +30,10 @@ export function ImagePreview({ src, metadata, fileName }: ImagePreviewProps) {
       </div>
 
       {metadata ? (
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <dl
+          className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+          aria-label="Source image metadata"
+        >
           <MetaItem label="Size" value={`${metadata.width}×${metadata.height}`} />
           <MetaItem label="Aspect" value={metadata.aspectRatioLabel} />
           <MetaItem label="File" value={formatBytes(metadata.sizeBytes)} />

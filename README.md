@@ -34,6 +34,19 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run lint` | ESLint |
 | `npm test` | Run unit tests |
 
+## Recent enhancements
+
+- Accessible before/after comparison slider (pointer + keyboard range input)
+- Visual alignment control grid (center / top / bottom / left / right)
+- Solid-fill color picker with presets + hex input
+- JPG/WebP quality slider with ARIA valuetext
+- Client-side file + dimension validation before generate
+- Server MIME, extension, size, and Sharp decode validation
+- React error boundary + clearer processing status messages
+- Session result history panel (restore / download / clear)
+- Controls split into smaller modules under `src/components/controls/`
+- Expanded layout-math and client-validation unit tests
+
 ## Features
 
 1. Drag-and-drop / file picker upload with MIME + size validation

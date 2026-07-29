@@ -22,9 +22,10 @@ export function DownloadButton({
     <a
       href={blobUrl}
       download={downloadFilename(baseName, format)}
-      aria-disabled={disabled}
+      aria-disabled={disabled || undefined}
+      aria-label={`Download processed image as ${format.toUpperCase()}`}
       className={[
-        "inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-teal-600/25 transition hover:bg-teal-500",
+        "inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-teal-600/25 transition hover:bg-teal-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300",
         disabled ? "pointer-events-none opacity-50" : "",
       ].join(" ")}
     >

@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
-import { MAX_UPLOAD_BYTES, ALLOWED_MIME_TYPES } from "@/lib/config/limits";
+import { useCallback, useId, useRef, useState } from "react";
 import { formatBytes } from "@/lib/utils/layout-math";
+import { MAX_UPLOAD_BYTES } from "@/lib/config/limits";
+import { validateImageFile } from "@/lib/utils/client-validation";
 
 interface ImageUploaderProps {
   onFileSelected: (file: File) => void;
@@ -11,59 +12,68 @@ interface ImageUploaderProps {
 
 export function ImageUploader({ onFileSelected, disabled }: ImageUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+  const helpId = useId();
+  const errorId = useId();
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const validateAndEmit = useCallback(
     (file: File | undefined) => {
+      const result = validateImageFile(file);
+      if (!result.ok) {
+        setError(result.error ?? "Invalid file");
+        return;
+      }
       setError(null);
-      if (!file) return;
-
-      if (!(ALLOWED_MIME_TYPES as readonly string[]).includes(file.type)) {
-        setError("Unsupported file type. Use JPEG, PNG, WebP, GIF, or TIFF.");
-        return;
-      }
-
-      if (file.size > MAX_UPLOAD_BYTES) {
-        setError(
-          `File is too large (${formatBytes(file.size)}). Max is ${formatBytes(MAX_UPLOAD_BYTES)}.`,
-        );
-        return;
-      }
-
-      onFileSelected(file);
+      onFileSelected(file as File);
     },
     [onFileSelected],
   );
 
   return (
     <div className="space-y-3">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => inputRef.current?.click()}
+      <div
+        role="button"
+        tabIndex={disabled ? -1 : 0}
+        aria-disabled={disabled || undefined}
+        aria-describedby={`${helpId}${error ? ` ${errorId}` : ""}`}
+        aria-label="Upload image. Drop a file here or press Enter to browse."
+        onClick={() => {
+          if (!disabled) inputRef.current?.click();
+        }}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
         onDragEnter={(e) => {
           e.preventDefault();
-          setDragging(true);
+          if (!disabled) setDragging(true);
         }}
         onDragOver={(e) => e.preventDefault()}
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
+          if (disabled) return;
           validateAndEmit(e.dataTransfer.files?.[0]);
         }}
         className={[
-          "group relative flex w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed px-6 py-12 text-center transition",
+          "group relative flex w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed px-6 py-12 text-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-500",
           dragging
             ? "border-teal-500 bg-teal-500/10"
             : "border-slate-300/80 bg-white/50 hover:border-teal-400 hover:bg-teal-50/40",
           disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
         ].join(" ")}
       >
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-teal-300 shadow-lg shadow-slate-900/20 transition group-hover:scale-105">
+        <span
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-teal-300 shadow-lg shadow-slate-900/20 transition group-hover:scale-105"
+          aria-hidden
+        >
           <svg
-            aria-hidden
             viewBox="0 0 24 24"
             className="h-6 w-6"
             fill="none"
@@ -81,24 +91,26 @@ export function ImageUploader({ onFileSelected, disabled }: ImageUploaderProps) 
           <p className="font-[family-name:var(--font-display)] text-lg text-slate-900">
             Drop an image here
           </p>
-          <p className="mt-1 text-sm text-slate-500">
-            or click to browse · JPEG, PNG, WebP · up to {formatBytes(MAX_UPLOAD_BYTES)}
+          <p id={helpId} className="mt-1 text-sm text-slate-500">
+            or click / press Enter to browse · JPEG, PNG, WebP, GIF, TIFF · up to{" "}
+            {formatBytes(MAX_UPLOAD_BYTES)}
           </p>
         </div>
         <input
+          id={inputId}
           ref={inputRef}
           type="file"
-          accept={ALLOWED_MIME_TYPES.join(",")}
-          className="hidden"
+          accept="image/jpeg,image/png,image/webp,image/gif,image/tiff,.jpg,.jpeg,.png,.webp,.gif,.tif,.tiff"
+          className="sr-only"
           disabled={disabled}
           onChange={(e) => {
             validateAndEmit(e.target.files?.[0]);
             e.target.value = "";
           }}
         />
-      </button>
+      </div>
       {error ? (
-        <p className="text-sm text-rose-600" role="alert">
+        <p id={errorId} className="text-sm text-rose-600" role="alert">
           {error}
         </p>
       ) : null}
