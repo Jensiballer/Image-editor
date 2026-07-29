@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ImageUploader } from "@/components/ImageUploader";
+import { SampleImagePicker } from "@/components/SampleImagePicker";
 import { ImagePreview } from "@/components/ImagePreview";
 import {
   ControlsPanel,
@@ -328,6 +329,13 @@ export function SmartImageResizerApp() {
               Source
             </h2>
             <ImageUploader onFileSelected={handleFileSelected} disabled={busy} />
+            <div className="mt-5">
+              <SampleImagePicker
+                onSampleSelected={handleFileSelected}
+                disabled={busy}
+                activeSrc={file?.name ?? null}
+              />
+            </div>
             <div className="mt-5">
               <ImagePreview
                 src={sourceUrl}
