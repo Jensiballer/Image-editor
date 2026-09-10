@@ -194,16 +194,11 @@ def build(out_path: Path):
     add_text(slide, margin, Inches(7.05), Inches(3), Inches(0.25),
              "C2 - Restricted use", 8, RED)
 
-    # Wordmark: "sopra" + red square + "steria"
-    wm_w = Inches(2.2)
-    wm_left = SLIDE_W - margin - wm_w
-    add_text(slide, wm_left, footer_y - Inches(0.05), Inches(0.95), Inches(0.4),
-             "sopra", 18, TEXT, align=PP_ALIGN.RIGHT)
-    sq = add_rect(slide, wm_left + Inches(1.0), footer_y + Inches(0.06),
-                  Inches(0.2), Inches(0.2), RED, shape=MSO_SHAPE.DIAMOND)
-    sq.rotation = 0
-    add_text(slide, wm_left + Inches(1.25), footer_y - Inches(0.05), Inches(0.95), Inches(0.4),
-             "steria", 18, TEXT)
+    # Original Sopra Steria logo, bottom right
+    logo_path = Path(__file__).with_name("assets") / "sopra_steria_logo.png"
+    logo_w = Inches(1.9)
+    slide.shapes.add_picture(str(logo_path), SLIDE_W - margin - logo_w,
+                             footer_y - Inches(0.04), width=logo_w)
 
     add_gradient_bar(slide, Emu(0), SLIDE_H - Inches(0.12), SLIDE_W, Inches(0.12))
 
